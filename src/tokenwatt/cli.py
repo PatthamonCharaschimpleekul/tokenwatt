@@ -28,6 +28,13 @@ def _print_result(r: dict, as_json: bool, power_limit):
             print(f"- {t}")
 
 
+def _watts(s: str) -> list[float]:
+    try:
+        return [float(x) for x in s.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"expected watts like 55,90,140, got {s!r}") from None
+
+
 def main(argv=None) -> int:
     # Windows consoles default to cp1252, which can't print "CO₂"
     for s in (sys.stdout, sys.stderr):
@@ -57,7 +64,7 @@ def main(argv=None) -> int:
     ps.add_argument("model")
     ps.add_argument("--apply", action="store_true",
                     help="set each limit with nvidia-smi -pl (admin/root); original is restored")
-    ps.add_argument("--limits", default=",".join(map(str, power.DEFAULT_LIMITS)),
+    ps.add_argument("--limits", default=list(power.DEFAULT_LIMITS), type=_watts,
                     help="watts, comma-separated (used with --apply)")
     ps.add_argument("--label", help="tag for this run, e.g. the laptop power mode")
     ps.add_argument("--concurrency", default="1,4")
@@ -99,7 +106,7 @@ def main(argv=None) -> int:
             def prog(done, total, msg):
                 print(f"[{done}/{total}] {msg}", file=sys.stderr, flush=True)
             r = power.run_power_sweep(
-                a.model, apply=a.apply, limits=[float(x) for x in a.limits.split(",")],
+                a.model, apply=a.apply, limits=a.limits,
                 label=a.label, concurrency=tuple(int(x) for x in a.concurrency.split(",")),
                 num_ctx=a.num_ctx, temp_server=a.temp_server, unload_main=a.unload_main,
                 progress=prog)

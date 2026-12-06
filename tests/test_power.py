@@ -19,14 +19,14 @@ class Runner:
                               "stderr": "Insufficient Permissions" if rc else ""})()
 
 
-LIMITS = {"current_w": 55.0, "default_w": 65.0, "min_w": 5.0, "max_w": 140.0}
+LIMITS = {"current_w": 55.0, "management_w": 55.0, "default_w": 65.0, "min_w": 5.0, "max_w": 140.0}
 
 
 def test_limit_applied_restores_original():
     r = Runner()
     with power.LimitApplied(30, runner=r, read_fn=lambda: LIMITS, settle_s=0):
         pass
-    assert r.calls == [["nvidia-smi", "-pl", "30"], ["nvidia-smi", "-pl", "55"]]
+    assert r.calls == [["nvidia-smi", "-i", "0", "-pl", "30"], ["nvidia-smi", "-i", "0", "-pl", "55"]]
 
 
 def test_limit_applied_restores_on_error():
@@ -34,7 +34,7 @@ def test_limit_applied_restores_on_error():
     with pytest.raises(RuntimeError):
         with power.LimitApplied(30, runner=r, read_fn=lambda: LIMITS, settle_s=0):
             raise RuntimeError("boom")
-    assert r.calls[-1] == ["nvidia-smi", "-pl", "55"]
+    assert r.calls[-1] == ["nvidia-smi", "-i", "0", "-pl", "55"]
 
 
 def test_out_of_range_refused_without_calls():
@@ -50,7 +50,7 @@ def test_set_failure_message_mentions_admin_and_restores():
     with pytest.raises(power.PowerLimitError, match="admin"):
         with power.LimitApplied(30, runner=r, read_fn=lambda: LIMITS, settle_s=0):
             pass
-    assert r.calls[-1] == ["nvidia-smi", "-pl", "55"]
+    assert r.calls[-1] == ["nvidia-smi", "-i", "0", "-pl", "55"]
 
 
 def fake_bench(model, **kw):
@@ -95,7 +95,7 @@ def test_power_sweep_stops_on_set_failure_keeps_rows():
                                 concurrency=(1,), runs=1, settle_s=0)
     assert len(out["rows"]) == 1
     assert any("admin" in n for n in out["notes"])
-    assert r.calls[-1] == ["nvidia-smi", "-pl", "55"]
+    assert r.calls[-1] == ["nvidia-smi", "-i", "0", "-pl", "55"]
 
 
 def test_temp_server_per_concurrency_level():
@@ -118,3 +118,39 @@ def test_temp_server_per_concurrency_level():
                                 concurrency=(1, 4), runs=1, temp_server_factory=Temp)
     assert seen == [1, 4]
     assert [r["server"] for r in out["rows"]] == ["temp1", "temp4"]
+
+
+def test_restores_management_limit_not_enforced():
+    r = Runner()
+    lim = {**LIMITS, "current_w": 55.0, "management_w": 65.0}
+    with power.LimitApplied(30, runner=r, read_fn=lambda: lim, settle_s=0):
+        pass
+    assert r.calls[-1] == ["nvidia-smi", "-i", "0", "-pl", "65"]
+
+
+def test_refuses_when_original_limit_unreadable():
+    r = Runner()
+    lim = {**LIMITS, "management_w": None}
+    with pytest.raises(power.PowerLimitError, match="restored"):
+        with power.LimitApplied(30, runner=r, read_fn=lambda: lim, settle_s=0):
+            pass
+    assert r.calls == []
+
+
+def test_interrupt_during_settle_restores(monkeypatch):
+    r = Runner()
+
+    def boom(s):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(power.time, "sleep", boom)
+    with pytest.raises(KeyboardInterrupt):
+        with power.LimitApplied(30, runner=r, read_fn=lambda: LIMITS, settle_s=1):
+            pass
+    assert r.calls[-1] == ["nvidia-smi", "-i", "0", "-pl", "55"]
+
+
+def test_targets_given_gpu_index():
+    r = Runner()
+    with power.LimitApplied(30, runner=r, read_fn=lambda: LIMITS, settle_s=0, index=1):
+        pass
+    assert all(c[:3] == ["nvidia-smi", "-i", "1"] for c in r.calls)

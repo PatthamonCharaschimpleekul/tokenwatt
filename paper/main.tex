@@ -23,13 +23,14 @@ bound, and a recent study of datacenter GPUs found that power caps barely affect
 it draws less than half of the board's rated power. We measure local LLM decode on a
 power-capped laptop GPU (NVIDIA RTX 5070 Ti Laptop, 55\,W enforced limit) with tokenwatt, an
 open-source tool that combines a decode roofline with the GPU's own energy counter and
-clock-throttling reasons. On this device the situation is different. Single-stream decode keeps
-the GPU at its power limit in 98--100\% of samples. Compute clocks fall to about one third of
+clock-throttling reasons. On this device the situation is different. When the model fits in VRAM,
+single-stream decode keeps the GPU at its power limit in 98--100\% of samples. Compute clocks fall to about one third of
 their maximum, the memory clock is also reduced, and decode reaches only 40--45\% of the
 theoretical memory bandwidth. Two settings matter far more than the GPU itself. First, the
 default context window of a popular local runtime spills part of the model into system memory
-and makes decode up to $3\times$ slower. Second, serving several streams at once cuts energy per
-token by 71--86\% without raising the power draw. We release the tool and data so that others can
+and makes decode up to $3\times$ slower. Second, serving several streams at once cuts GPU energy per
+token by 86\% for a model that stays in VRAM at eight streams, and by 32--40\% at two streams for
+larger models. We release the tool and data so that others can
 extend these measurements to more devices.
 \end{abstract}
 
@@ -61,11 +62,11 @@ Our contributions are:
         energy per token from the NVML energy counter, and whether the driver throttled clocks
         for power. It never changes system settings unless the user explicitly asks.
   \item Measurements of three dense models and one mixture-of-experts (MoE) model on a 55\,W
-        laptop GPU. On this device the power cap, not the memory roofline, is the binding
-        constraint for single-stream decode.
+        laptop GPU. Single-stream decode runs at the power cap with both clocks lowered and
+        reaches only 40--45\% of the memory roofline.
   \item Two practical findings. The runtime's default context window can triple decode time
-        by spilling the model to system memory. Concurrent streams cut energy per token by
-        71--86\%.
+        by spilling the model to system memory. Concurrent streams cut GPU energy per token by
+        up to 86\%.
 \end{itemize}
 
 \section{Method}
@@ -102,7 +103,7 @@ The user's own server is never reconfigured.
 NVIDIA GeForce RTX 5070 Ti Laptop GPU (12\,GB GDDR7, 192-bit bus, maximum memory clock
 14\,001\,MHz, maximum SM clock 3\,090\,MHz). The enforced power limit is 55\,W; NVML reports a
 default of 65\,W and an allowed range of 5--140\,W. The laptop ran on mains power. Software:
-Windows~11, NVIDIA driver 591.97, Ollama 0.40.19 (llama.cpp runner). Models, all at Q4\_K\_M
+Windows~11, NVIDIA driver 591.97, Ollama 0.40.19 (llama.cpp runner). These values are recorded in \texttt{paper/data/setup.json}. Models, all at Q4\_K\_M
 quantisation: qwen3:8b, gemma3:12b and deepseek-r1:14b (dense), and qwen3-coder (30.5\,B
 parameters, MoE with 8 of 128 experts active).
 
@@ -149,7 +150,10 @@ half of the rated power, so caps above that draw never engaged. Here, the 55\,W 
 the natural draw of decode, so it engages all the time and both clocks fall. Our data cannot yet
 separate how much of the slowdown comes from the lower SM clock and how much from the lower
 memory clock. That requires measuring the same models across power limits, which tokenwatt
-supports (\texttt{power-sweep -{}-apply}) but which needs administrator rights.
+supports (\texttt{power-sweep -{}-apply}). On this laptop, however, NVML and \texttt{nvidia-smi}
+report the software power limit as unavailable (the 55\,W cap is set by the platform), so the
+tool refuses to change a limit it could not restore. Comparing the laptop's own power modes is the
+remaining route.
 
 \begin{table}[t]
 \centering
@@ -175,10 +179,13 @@ Because one weight read now serves $n$ tokens, total throughput grows with $n$ w
 draw stays at or below the cap (Figure~\ref{fig:streams}). For qwen3:8b, eight streams raise total
 throughput from 50.7 to 332.5 tokens/s ($6.6\times$). Each stream slows down by only 16\%
 (51.6$\to$43.1 tokens/s), and energy per token falls by 86\% (1.264$\to$0.176\,J). For gemma3:12b
-and deepseek-r1:14b, energy per token falls by 71\% and 80\% at eight streams. Their throughput,
+and deepseek-r1:14b, GPU energy per token falls by 32\% and 40\% at two streams, with the model
+still fully in VRAM, and by 71\% and 80\% at eight streams. Their throughput,
 however, saturates at 82--92 tokens/s from four streams on. At that point the KV cache for all
 slots no longer fits and 16--37\% of the model moves to system memory. At eight streams the GPU's
-draw drops to 34--36\,W while it waits.
+draw drops to 34--36\,W while it waits. Part of the energy then moves to the CPU and system
+memory, which we do not measure, so the eight-stream savings for these two models are upper
+bounds.
 
 \begin{figure}[t]
 \centering
@@ -199,7 +206,7 @@ until the KV cache overflows VRAM.
 
 Our study has clear limits. It covers one GPU, one runtime and four models, with two measured
 runs per configuration. One MoE row varied between sessions: an earlier run of the same
-configuration gave 0.634\,J/token at 24.9\,W, against 1.031\,J/token at 50.7\,W here. Energy is
+configuration gave 0.634\,J/token at 24.9\,W (not in the released data), against 1.031\,J/token at 50.7\,W here. Energy is
 GPU board energy only. CPU and system-memory energy, which matter for the spilled
 configurations, are not included. Byte counts are estimates (file size, f16 full-attention KV,
 and an expert-count model for MoE). Finally, we measured at a single power limit. Sweeping the

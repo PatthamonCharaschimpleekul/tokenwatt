@@ -1,0 +1,28 @@
+{
+  "gpu": {
+    "name": "NVIDIA GeForce RTX 5070 Ti Laptop GPU",
+    "driver": "591.97",
+    "vram_bytes": 12820938752,
+    "bus_width_bits": 192,
+    "max_mem_clock_mhz": 14001,
+    "max_sm_clock_mhz": 3090,
+    "peak_gbps": 672.048,
+    "peak_source": "nvml: max_mem_clock x 2 x bus_width / 8",
+    "power_limit_w": 55.0,
+    "power_limit_range_w": [
+      5.0,
+      140.0
+    ],
+    "energy_counter": true
+  },
+  "power_limits_w": {
+    "current_w": 55.0,
+    "management_w": null,
+    "default_w": 65.0,
+    "min_w": 5.0,
+    "max_w": 140.0
+  },
+  "ollama_version": "0.40.19",
+  "os": "Windows 11",
+  "note": "Recorded with tokenwatt info, tokenwatt.power.read_limits() and ollama --version on the measurement laptop (2026-12-06)."
+}

@@ -25,13 +25,16 @@ def read_limits(index: int = 0) -> dict:
     h = nv.nvmlDeviceGetHandleByIndex(index)
     rng = _try(lambda: nv.nvmlDeviceGetPowerManagementLimitConstraints(h)) or [None, None]
     cur = _try(lambda: nv.nvmlDeviceGetEnforcedPowerLimit(h))
+    # nvidia-smi -pl writes the management limit; the enforced limit can be lower (other limiters)
+    mgmt = _try(lambda: nv.nvmlDeviceGetPowerManagementLimit(h))
     dflt = _try(lambda: nv.nvmlDeviceGetPowerManagementDefaultLimit(h))
     mw = lambda v: v / 1000 if v else None  # noqa: E731
-    return {"current_w": mw(cur), "default_w": mw(dflt), "min_w": mw(rng[0]), "max_w": mw(rng[1])}
+    return {"current_w": mw(cur), "management_w": mw(mgmt), "default_w": mw(dflt),
+            "min_w": mw(rng[0]), "max_w": mw(rng[1])}
 
 
-def _set(watts: float, runner) -> None:
-    r = runner(["nvidia-smi", "-pl", f"{watts:.0f}"], capture_output=True, text=True)
+def _set(watts: float, runner, index: int = 0) -> None:
+    r = runner(["nvidia-smi", "-i", str(index), "-pl", f"{watts:.0f}"], capture_output=True, text=True)
     if r.returncode != 0:
         msg = (r.stderr or r.stdout or "").strip()
         raise PowerLimitError(f"could not set the GPU power limit to {watts:.0f} W ({msg}). "
@@ -42,9 +45,11 @@ def _set(watts: float, runner) -> None:
 class LimitApplied:
     """Set a power limit for the body; restore the original limit afterwards, always."""
 
-    def __init__(self, watts: float, *, runner=subprocess.run, read_fn=read_limits,
-                 settle_s: float = 3.0):
+    def __init__(self, watts: float, *, runner=subprocess.run, read_fn=None,
+                 settle_s: float = 3.0, index: int = 0):
         self.watts, self.runner, self.read_fn, self.settle_s = watts, runner, read_fn, settle_s
+        self.index = index
+        self.read_fn = read_fn or (lambda: read_limits(index))
         self.original = None
 
     def __enter__(self):
@@ -52,18 +57,24 @@ class LimitApplied:
         lo, hi = lim.get("min_w"), lim.get("max_w")
         if lo is not None and hi is not None and not lo <= self.watts <= hi:
             raise PowerLimitError(f"{self.watts} W is outside this GPU's range {lo:.0f}-{hi:.0f} W")
-        self.original = lim["current_w"]
+        if lim.get("management_w") is None:
+            raise PowerLimitError("this GPU does not report its software power limit (nvidia-smi "
+                                  "shows power.limit [N/A]; common on laptops, where the firmware "
+                                  "sets the cap), so it could not be restored afterwards; not "
+                                  "changing it. Compare laptop power modes instead: run "
+                                  "power-sweep without --apply and pass --label.")
+        self.original = lim["management_w"]
         try:
-            _set(self.watts, self.runner)
+            _set(self.watts, self.runner, self.index)
+            time.sleep(self.settle_s)
         except BaseException:
             self._restore()
             raise
-        time.sleep(self.settle_s)
         return self
 
     def _restore(self):
         if self.original is not None:
-            _set(self.original, self.runner)
+            _set(self.original, self.runner, self.index)
 
     def __exit__(self, *exc):
         self._restore()

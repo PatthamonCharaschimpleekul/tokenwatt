@@ -67,7 +67,7 @@ uv run tokenwatt export results.json             # anonymised results to share
 uv run tokenwatt history
 ```
 
-**Power-limit sweep (opt-in, needs admin/root):** `uv run tokenwatt power-sweep qwen3:8b --apply --temp-server` sets each limit with `nvidia-smi -pl` (default 30-140 W; limits outside what your GPU allows are skipped), measures 1 and 4 streams, and always restores your original limit afterwards, even on errors or Ctrl+C.
+**Power-limit sweep (opt-in, needs admin/root):** `uv run tokenwatt power-sweep qwen3:8b --apply --temp-server` sets each limit with `nvidia-smi -pl` (default 30-140 W; limits outside what your GPU allows are skipped), measures 1 and 4 streams, and always restores your original limit afterwards, even on errors or Ctrl+C. Many laptops don't expose the software limit (`nvidia-smi` shows `power.limit [N/A]` because the firmware sets the cap). There tokenwatt refuses to change it, since it couldn't restore it; compare the laptop's power modes with `power-sweep --label <mode>` instead.
 
 ### Any MCP client
 
