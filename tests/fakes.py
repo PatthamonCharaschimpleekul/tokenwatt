@@ -1,6 +1,7 @@
 """Shared fakes for bench/sweep tests (no GPU, no Ollama)."""
 
 import threading
+import time
 
 from tokenwatt.ollama import OllamaError
 
@@ -56,6 +57,7 @@ class FakeClient:
         if model not in self.loaded:
             self.loaded.append(model)
         self.generated.append((model, dict(options)))
+        time.sleep(0.03)  # real wall time so serialised vs parallel is visible
         n = options.get("num_predict", 128)
         return {"eval_count": n, "eval_duration": int(n / 100 * 1e9),
                 "prompt_eval_count": 20, "prompt_eval_duration": int(0.02 * 1e9)}
