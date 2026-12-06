@@ -1,6 +1,6 @@
 [project]
 name = "tokenwatt"
-version = "0.1.0"
+version = "0.2.0"
 description = "Measure local LLM decode against your GPU's memory-bandwidth roofline, with real joules per token and CO2."
 readme = "README.md"
 license = "MIT"
@@ -16,6 +16,7 @@ tokenwatt-mcp = "tokenwatt.server:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
+paper = ["matplotlib>=3.8"]
 
 [build-system]
 requires = ["hatchling"]

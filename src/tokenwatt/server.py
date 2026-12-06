@@ -6,6 +6,8 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 
 from . import bench as _bench
+from . import export as _export
+from . import power as _power
 from . import history as _history
 from . import recommend as _recommend
 from . import report, sweep
@@ -98,6 +100,37 @@ def sweep_start(model: str, budget_s: int = 900, temp_server: bool = False,
 
 
 @mcp.tool()
+def power_sweep_start(model: str, label: str | None = None, concurrency: list[int] | None = None,
+                      temp_server: bool = False, unload_main: bool = False) -> dict:
+    """Measure speed and J/token at the CURRENT GPU power limit (background job), tagged with
+    the limit and an optional label such as the laptop power mode. Never changes the limit:
+    to sweep limits, the user runs `tokenwatt power-sweep MODEL --apply` in an admin shell."""
+    if jobs.busy():
+        return {"error": "a sweep is already running on this GPU; wait for it or job_cancel it"}
+
+    def job(cancel, progress):
+        r = _power.run_power_sweep(model, apply=False, label=label,
+                                   concurrency=tuple(concurrency or (1, 4)),
+                                   temp_server=temp_server, unload_main=unload_main,
+                                   cancel=cancel, progress=progress)
+        _history.append(r)
+        return r
+
+    return {"job_id": jobs.start(job), "hint": "poll job_status; job_result gives the table"}
+
+
+@mcp.tool()
+def export(path: str) -> dict:
+    """Write all saved results as anonymised JSON (whitelisted fields, no hostnames or paths)
+    to `path`, for the user to share by hand. Nothing is uploaded."""
+    try:
+        n = _export.write(_history.read(0), path)
+    except OSError as e:
+        return _err(e)
+    return {"written": path, "rows": n}
+
+
+@mcp.tool()
 def job_status(job_id: str) -> dict:
     """Progress of a sweep job: state (running/done/error/cancelled), done/total, message."""
     try:
@@ -118,9 +151,9 @@ def job_result(job_id: str) -> dict:
         return st
     return {
         "table": report.format_table(r["rows"]),
-        "best": r["best_label"],
-        "parallel_detected": r["parallel_detected"],
-        "skipped": r["skipped"],
+        "best": r.get("best_label"),
+        "parallel_detected": r.get("parallel_detected"),
+        "skipped": r.get("skipped", []),
         "notes": r["notes"],
         "recommendations": _recommend.recommend(r, _gpu_info().get("power_limit_w")),
         "rows": [_strip(x) for x in r["rows"]],
@@ -150,7 +183,7 @@ def history(limit: int = 10) -> dict:
     """Recent saved results (summary rows) for before/after comparisons."""
     rows = []
     for r in _history.read(limit):
-        if r.get("kind") == "sweep":
+        if r.get("rows") is not None:
             rows += r.get("rows", [])
         else:
             rows.append(r)

@@ -4,7 +4,7 @@ import pytest
 from tokenwatt import cli, server
 
 EXPECTED = {"gpu_info", "list_models", "bench", "sweep_start", "job_status", "job_result",
-            "job_cancel", "recommend", "history"}
+            "job_cancel", "recommend", "history", "power_sweep_start", "export"}
 
 
 def test_tools_registered():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import platform
 import statistics
 import threading
 import time
@@ -134,6 +135,8 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
         "concurrency": concurrency,
         "server": getattr(client, "base_url", None),
         "gpu": info.get("name"),
+        "driver": info.get("driver"),
+        "os": platform.system(),
         "runs": run_rows,
         "decode_tps": decode_tps,
         "prefill_tps": _median([r["prefill_tps"] for r in run_rows]),

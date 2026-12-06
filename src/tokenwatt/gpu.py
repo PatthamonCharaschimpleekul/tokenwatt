@@ -61,6 +61,8 @@ def gpu_info(index: int = 0) -> dict:
     return {
         "available": True,
         "name": name,
+        "driver": _try(lambda: (lambda d: d.decode() if isinstance(d, bytes) else d)(
+            nv.nvmlSystemGetDriverVersion())),
         "vram_bytes": _try(lambda: nv.nvmlDeviceGetMemoryInfo(h).total),
         "bus_width_bits": bus,
         "max_mem_clock_mhz": mem_clk,
