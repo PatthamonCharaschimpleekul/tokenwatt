@@ -26,16 +26,44 @@ def kv_bytes_per_token(model_info: dict, kv_dtype_bytes: float = 2.0) -> int | N
     return int(layers * kv_heads * (k_len + v_len) * kv_dtype_bytes)
 
 
+def active_weight_fraction(model_info: dict):
+    """Share of weights read per token for mixture-of-experts models.
+
+    None for dense models, "unknown" for MoE models missing the keys needed.
+    """
+    arch = model_info.get("general.architecture")
+    g = lambda k: model_info.get(f"{arch}.{k}")  # noqa: E731
+    n_exp, used = g("expert_count"), g("expert_used_count")
+    if not n_exp:
+        return None
+    layers, emb, ff = g("block_count"), g("embedding_length"), g("expert_feed_forward_length")
+    total = model_info.get("general.parameter_count")
+    if not (used and layers and emb and ff and total):
+        return "unknown"
+    expert_params = layers * n_exp * 3 * emb * ff  # gate, up, down per expert
+    active = total - expert_params + expert_params * used / n_exp
+    return max(0.0, min(1.0, active / total))
+
+
 def decode_bytes_per_token(weight_bytes: int, kv_per_token: int | None, ctx_tokens: float) -> int:
     return int(weight_bytes + (kv_per_token or 0) * ctx_tokens)
 
 
 def analyze(weight_bytes, kv_per_token, ctx_tokens, decode_tps, peak_gbps, vram_fraction,
-            power_capped: bool = False) -> dict:
+            power_capped: bool = False, active_fraction=None) -> dict:
     notes = [
         "Weight bytes = model file size; it slightly overstates bytes read "
         "(only one row of the token-embedding table is read per token)."
     ]
+    if isinstance(active_fraction, float):
+        weight_bytes = weight_bytes * active_fraction
+        notes.append(f"Mixture-of-experts model: about {active_fraction:.0%} of the weights "
+                     "(shared layers + active experts) are read per token; estimated from the "
+                     "expert counts.")
+    elif active_fraction == "unknown":
+        peak_gbps = None
+        notes.append("Mixture-of-experts model without enough metadata to estimate the active "
+                     "experts' bytes, so % of peak is not reported.")
     if kv_per_token is None:
         notes.append("KV-cache size unknown for this architecture: counted weights only.")
     bpt = decode_bytes_per_token(weight_bytes, kv_per_token, ctx_tokens)

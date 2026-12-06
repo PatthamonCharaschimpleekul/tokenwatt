@@ -22,10 +22,13 @@ class FakeClient:
     parallel=False makes concurrent requests serialise (aggregate stays flat).
     """
 
-    def __init__(self, loaded=(), tags=None, vram_fraction=1.0, parallel=True, base_url="fake"):
+    def __init__(self, loaded=(), tags=None, vram_fraction=1.0, parallel=True, base_url="fake",
+                 model_info=None):
+        self.model_info = model_info or QWEN3_INFO
         self.loaded = list(loaded)
-        self._tags = tags or [{"name": "qwen3:8b", "size": 5_000_000_000,
-                               "details": {"family": "qwen3", "quantization_level": "Q4_K_M"}}]
+        self._tags = tags if tags is not None else [{"name": "qwen3:8b", "size": 5_000_000_000,
+                               "details": {"family": "qwen3", "quantization_level": "Q4_K_M",
+                                           "parameter_size": "8.2B"}}]
         self.vram_fraction = vram_fraction
         self.parallel = parallel
         self.base_url = base_url
@@ -44,7 +47,7 @@ class FakeClient:
     def show(self, model):
         if not any(t["name"] == model for t in self._tags):
             raise OllamaError(f"model '{model}' is not pulled; run `ollama pull {model}`")
-        return {"model_info": QWEN3_INFO, "details": {"family": "qwen3"}}
+        return {"model_info": self.model_info, "details": {"family": "qwen3"}}
 
     def generate(self, model, prompt, options, keep_alive=None):
         self.show(model)
@@ -107,3 +110,16 @@ class NoneMeter(FakeMeter):
 
 FAKE_GPU = {"available": True, "name": "Fake GPU", "peak_gbps": 672.0}
 NO_GPU = {"available": False, "reason": "no gpu"}
+
+
+QWEN3MOE_INFO = {
+    "general.architecture": "qwen3moe",
+    "general.parameter_count": 30532122624,
+    "qwen3moe.block_count": 48,
+    "qwen3moe.attention.head_count": 32,
+    "qwen3moe.attention.head_count_kv": 4,
+    "qwen3moe.embedding_length": 2048,
+    "qwen3moe.expert_count": 128,
+    "qwen3moe.expert_used_count": 8,
+    "qwen3moe.expert_feed_forward_length": 768,
+}

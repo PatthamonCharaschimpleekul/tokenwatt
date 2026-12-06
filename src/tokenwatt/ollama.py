@@ -44,7 +44,10 @@ class OllamaClient:
                 raise OllamaError(f"model '{model}' is not pulled; run `ollama pull {model}` "
                                   f"yourself if you want it ({msg})") from None
             raise OllamaError(f"Ollama {method} {path} failed: HTTP {e.code} {msg}") from None
-        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+        except TimeoutError:
+            raise OllamaError(f"Ollama at {self.base_url} did not answer within "
+                              f"{self.timeout:.0f} s") from None
+        except (urllib.error.URLError, ConnectionError, OSError) as e:
             raise OllamaError(f"Ollama is not running at {self.base_url} ({e})") from None
 
     def version(self) -> str:

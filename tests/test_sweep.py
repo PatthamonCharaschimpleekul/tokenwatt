@@ -49,12 +49,14 @@ def test_variants_without_siblings_suggest_quants():
 
 
 def test_sibling_quant_found():
-    tags = [{"name": "qwen3:8b", "size": 5, "details": {"family": "qwen3"}},
-            {"name": "qwen3:8b-q8_0", "size": 9, "details": {"family": "qwen3"}},
+    tags = [{"name": "qwen3:8b", "size": 5, "details": {"family": "qwen3", "parameter_size": "8.2B"}},
+            {"name": "qwen3:8b-q8_0", "size": 9, "details": {"family": "qwen3", "parameter_size": "8.2B"}},
+            {"name": "qwen3:0.6b", "size": 1, "details": {"family": "qwen3", "parameter_size": "751M"}},
             {"name": "gemma3:12b", "size": 8, "details": {"family": "gemma3"}}]
     vs = sweep.build_variants("qwen3:8b", FakeClient(tags=tags))
     assert "qwen3:8b-q8_0" in [v["model"] for v in vs]
     assert "gemma3:12b" not in [v["model"] for v in vs]
+    assert "qwen3:0.6b" not in [v["model"] for v in vs]
 
 
 def test_parallel_server_runs_concurrency_on_main():
@@ -202,3 +204,46 @@ def test_progress_total_when_streams_skipped():
     seen = []
     _sweep(FakeClient(parallel=False), progress=lambda d, t, m: seen.append((d, t)))
     assert seen[-1][0] == seen[-1][1]
+
+
+def test_temp_server_cannot_see_models():
+    class BlindTemp(FakeTemp):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.client = FakeClient(tags=[], base_url="temp")
+
+    r = _sweep(FakeClient(parallel=False), temp_server=True, temp_server_factory=BlindTemp)
+    assert any("OLLAMA_MODELS" in n for n in r["notes"])
+    assert not any("ollama pull" in n for n in r["notes"])
+    assert not any("temp server" in x["label"] for x in r["rows"])
+
+
+@pytest.mark.parametrize("exc", [FileNotFoundError("ollama"), RuntimeError("port")])
+def test_temp_server_start_failure_keeps_rows(exc):
+    from tokenwatt.ollama import OllamaError
+
+    def boom(**kw):
+        raise exc if not isinstance(exc, RuntimeError) else OllamaError("did not start")
+
+    r = _sweep(FakeClient(parallel=False), temp_server=True, temp_server_factory=boom)
+    assert r["rows"] and any("temporary" in n for n in r["notes"])
+
+
+def test_job_manager_busy():
+    jm = sweep.JobManager()
+    ev = threading.Event()
+    jm.start(lambda cancel, progress: ev.wait(2))
+    assert jm.busy()
+    ev.set()
+    time.sleep(0.05)
+    assert not jm.busy()
+
+
+def test_server_refuses_second_sweep(monkeypatch):
+    from tokenwatt import server
+    ev = threading.Event()
+    monkeypatch.setattr(server.sweep, "run_sweep", lambda *a, **k: ev.wait(2) or {})
+    first = server.sweep_start("qwen3:8b")
+    second = server.sweep_start("qwen3:8b")
+    ev.set()
+    assert "job_id" in first and "error" in second

@@ -41,8 +41,11 @@ def gpu_info(index: int = 0) -> dict:
     nv = _load_nvml()
     if nv is None:
         return {"available": False, "reason": "NVML not available (no NVIDIA GPU or driver)."}
-    h = nv.nvmlDeviceGetHandleByIndex(index)
-    name = nv.nvmlDeviceGetName(h)
+    try:
+        h = nv.nvmlDeviceGetHandleByIndex(index)
+        name = nv.nvmlDeviceGetName(h)
+    except Exception as e:
+        return {"available": False, "reason": f"NVML could not open GPU {index}: {e}"}
     name = name.decode() if isinstance(name, bytes) else name
     bus = _try(lambda: nv.nvmlDeviceGetMemoryBusWidth(h))
     mem_clk = _try(lambda: nv.nvmlDeviceGetMaxClockInfo(h, nv.NVML_CLOCK_MEM))

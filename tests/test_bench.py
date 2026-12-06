@@ -109,3 +109,17 @@ def test_power_cap_detected():
     r = _run(FakeClient(), meter_factory=CappedMeter)
     assert r["power_capped_frac"] == 1.0
     assert r["roofline"]["verdict"] == "power_capped"
+
+
+def test_moe_uses_active_bytes():
+    from fakes import QWEN3MOE_INFO
+    dense = _run(FakeClient())
+    moe = _run(FakeClient(model_info=QWEN3MOE_INFO))
+    assert moe["roofline"]["bytes_per_token"] < 0.2 * dense["roofline"]["bytes_per_token"]
+    assert any("expert" in n for n in moe["roofline"]["notes"])
+
+
+def test_no_gpu_is_not_called_offload():
+    r = _run(FakeClient(vram_fraction=0.0), meter_factory=NoneMeter, info_fn=lambda: NO_GPU,
+             idle_fn=lambda s: None)
+    assert r["roofline"]["verdict"] != "cpu_offload"

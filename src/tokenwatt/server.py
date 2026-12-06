@@ -84,6 +84,10 @@ def sweep_start(model: str, budget_s: int = 900, temp_server: bool = False,
     Only pass it when the user agreed. unload_main=True: allow unloading models the user has
     loaded in their main server first (ask the user before passing it).
     """
+    if jobs.busy():
+        return {"error": "a sweep is already running on this GPU; wait for it or job_cancel it "
+                         "(two at once would spoil each other's measurements)"}
+
     def job(cancel, progress):
         r = sweep.run_sweep(model, budget_s=budget_s, temp_server=temp_server,
                             unload_main=unload_main, cancel=cancel, progress=progress)

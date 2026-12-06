@@ -45,7 +45,9 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
     loaded_before = [m.get("name") for m in client.ps()]
     tag = find_tag(client, model)
     weight_bytes = int(tag.get("size") or 0)
-    kv_tok = roofline.kv_bytes_per_token(client.show(model).get("model_info") or {})
+    model_info = client.show(model).get("model_info") or {}
+    kv_tok = roofline.kv_bytes_per_token(model_info)
+    active_frac = roofline.active_weight_fraction(model_info)
     info = info_fn()
     idle_w = idle_fn(2.0) if info.get("available") else None
     opts = {"temperature": 0, "seed": 42, "num_predict": int(num_predict), **(options or {})}
@@ -119,9 +121,12 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
     # concurrent streams share weight reads but each has its own KV cache
     steps_per_s = (aggregate / concurrency) if concurrency > 1 and aggregate else decode_tps
     capped = _median([r["power_capped_frac"] for r in run_rows])
+    if not info.get("available"):
+        vram_fraction = None  # no NVIDIA GPU: "offload" advice would be wrong
     roof = roofline.analyze(weight_bytes, kv_tok * concurrency if kv_tok else None, ctx,
                             steps_per_s or 0.0, info.get("peak_gbps"), vram_fraction,
-                            power_capped=bool(capped is not None and capped >= 0.5))
+                            power_capped=bool(capped is not None and capped >= 0.5),
+                            active_fraction=active_frac)
     return {
         "model": model,
         "quantization": (tag.get("details") or {}).get("quantization_level"),

@@ -72,3 +72,19 @@ def test_power_capped_verdict_after_offload():
     a = roofline.analyze(1e9, None, 0, 100, 672.0, 1.0, power_capped=True)
     assert a["verdict"] == "power_capped"
     assert roofline.analyze(1e9, None, 0, 100, 672.0, 0.5, power_capped=True)["verdict"] == "cpu_offload"
+
+
+def test_moe_active_fraction():
+    from fakes import QWEN3MOE_INFO
+    f = roofline.active_weight_fraction(QWEN3MOE_INFO)
+    # ~3.3B active of 30.5B
+    assert 0.09 < f < 0.12
+
+
+def test_dense_active_fraction_is_none():
+    assert roofline.active_weight_fraction(QWEN3_INFO) is None
+
+
+def test_moe_without_enough_keys_hides_pct():
+    info = {"general.architecture": "x", "x.expert_count": 64}
+    assert roofline.active_weight_fraction(info) == "unknown"

@@ -49,7 +49,7 @@ What it found on this laptop:
 /plugin install tokenwatt@tokenwatt
 ```
 
-Then ask: *"why is my qwen3:8b slow?"* or *"how much energy does gemma3 use per token?"*
+The first start installs tokenwatt's two Python dependencies with uv, which takes a few seconds. Running `uv sync` once in the plugin folder avoids an MCP start timeout. Then ask: *"why is my qwen3:8b slow?"* or *"how much energy does gemma3 use per token?"*
 
 ### As a CLI
 
@@ -84,11 +84,11 @@ MCP tools: `gpu_info`, `list_models`, `bench`, `sweep_start`, `job_status`, `job
 | idle power | 2 s of measurement before the runs; `joules_per_token_above_idle` subtracts it |
 | `power_capped` | NVML says the clocks were lowered for the power limit in ≥50% of samples |
 | CO₂ | kWh × `TOKENWATT_GRID_G_PER_KWH` (default 475 g/kWh, a rough world average; set your own grid's factor) |
-| runs | 1 warm-up (not counted) + 3 runs, temperature 0, seed 42, median reported |
+| runs | 1 warm-up (not counted) + 3 runs for `bench` (2 per row in `sweep`), temperature 0, seed 42, median reported |
 
 Results are saved to `~/.tokenwatt/history.jsonl` (override with `TOKENWATT_HOME`).
 
-**Limits:** the file size slightly overstates the bytes read (only one row of the embedding table is read per token). Only NVIDIA GPUs and Ollama are supported for now. GPU energy only: CPU and RAM power aren't counted.
+**Limits:** the file size slightly overstates the bytes read (only one row of the embedding table is read per token). For mixture-of-experts models (e.g. qwen3-coder, gpt-oss) the bytes read per token are *estimated* from the expert counts. KV size assumes an f16 cache and full attention, so it overstates KV for `OLLAMA_KV_CACHE_TYPE=q8_0` and sliding-window models. Only NVIDIA GPUs and Ollama are supported for now. GPU energy only: CPU and RAM power aren't counted.
 
 ## Safety
 

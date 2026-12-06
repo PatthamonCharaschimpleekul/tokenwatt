@@ -55,8 +55,10 @@ def build_variants(model: str, client, *, ctx=(4096, 8192), concurrency=(1, 2, 4
            for c in ctx]
     for t in client.tags():
         n = t.get("name", "")
-        if n != tag.get("name") and _base(n) == _base(model) and \
-                (t.get("details") or {}).get("family") == family:
+        d = t.get("details") or {}
+        # same model, other quant: same name, family and parameter count (not qwen3:0.6b vs :8b)
+        if n != tag.get("name") and _base(n) == _base(model) and d.get("family") == family \
+                and d.get("parameter_size") == (tag.get("details") or {}).get("parameter_size"):
             vs.append({"label": n, "model": n, "options": {"num_ctx": CONC_CTX}, "concurrency": 1})
     vs += [{"label": m, "model": m, "options": {"num_ctx": CONC_CTX}, "concurrency": 1}
            for m in extra_models]
@@ -116,8 +118,10 @@ class TempServer:
             self.stopped = True
             return
         try:  # free VRAM held by runner children before killing the server
-            for m in self.client.ps():
-                self.client.unload(m.get("name"))
+            quick = self._client_factory(self.url)
+            quick.timeout = 10  # a wedged server must not hang shutdown
+            for m in quick.ps():
+                quick.unload(m.get("name"))
         except Exception:
             pass
         try:
@@ -195,6 +199,15 @@ def run_sweep(model: str, *, client=None, budget_s: float = 900, temp_server: bo
         for v in single:
             run(v, client, v["label"])
         base1 = next((r for r in rows if r["label"] == f"num_ctx={CONC_CTX}"), None)
+        def skip_rest(note, msg):
+            nonlocal total
+            if note:
+                notes.append(note)
+            skipped.extend(v["label"] for v in multi[1:])
+            total -= len(multi) - 1
+            if progress:
+                progress(done, total, msg)
+
         if multi:
             first = run(multi[0], client, multi[0]["label"])
             if first and base1 and base1.get("aggregate_tps"):
@@ -202,41 +215,48 @@ def run_sweep(model: str, *, client=None, budget_s: float = 900, temp_server: bo
             if parallel_detected:
                 for v in multi[1:]:
                     run(v, client, v["label"])
-            elif first:
-                if first in rows:
-                    first["label"] += " (queued by server)"
-                if not temp_server:
-                    notes.append("Your Ollama server runs requests one at a time, so extra streams "
-                                 "add no throughput. Rerun with temp_server=True (tokenwatt starts a "
-                                 "separate temporary server), or set OLLAMA_NUM_PARALLEL=4 on your "
-                                 "server yourself.")
-                    skipped += [v["label"] for v in multi[1:]]
-                    total -= len(multi) - 1
-                    if progress:
-                        progress(done, total, "skipped stream rows (server queues requests)")
+            elif parallel_detected is None:
+                skip_rest(None if not first else
+                          f"Could not tell whether your server runs requests in parallel "
+                          f"(no num_ctx={CONC_CTX} row to compare), so stream rows were skipped.",
+                          "skipped stream rows (no comparison row)")
+            elif not temp_server:
+                first["label"] += " (queued by server)"
+                skip_rest("Your Ollama server runs requests one at a time, so extra streams add no "
+                          "throughput. Rerun with temp_server=True (tokenwatt starts a separate "
+                          "temporary server), or set OLLAMA_NUM_PARALLEL=4 on your server yourself.",
+                          "skipped stream rows (server queues requests)")
+            else:
+                first["label"] += " (queued by server)"
+                unload_ours(client, loaded_before)
+                user_loaded = [m.get("name") for m in client.ps()]
+                if user_loaded and not unload_main:
+                    skip_rest(f"Models are loaded in your main Ollama ({', '.join(user_loaded)}) and "
+                              "share the same VRAM, so the temp server was not started. Rerun with "
+                              "unload_main=True to unload them first.",
+                              "skipped stream rows (main server busy)")
                 else:
-                    unload_ours(client, loaded_before)
-                    user_loaded = [m.get("name") for m in client.ps()]
-                    if user_loaded and not unload_main:
-                        notes.append(f"Models are loaded in your main Ollama ({', '.join(user_loaded)}) "
-                                     "and share the same VRAM, so the temp server was not started. "
-                                     "Rerun with unload_main=True to unload them first.")
-                        skipped += [v["label"] for v in multi[1:]]
-                        total -= len(multi) - 1
-                        if progress:
-                            progress(done, total, "skipped stream rows (main server busy)")
-                    else:
-                        for m in user_loaded:
-                            client.unload(m)
-                            notes.append(f"Unloaded {m} from your main server (unload_main=True).")
-                        n_max = max(v["concurrency"] for v in multi)
+                    for m in user_loaded:
+                        client.unload(m)
+                        notes.append(f"Unloaded {m} from your main server (unload_main=True).")
+                    n_max = max(v["concurrency"] for v in multi)
+                    try:
                         with temp_server_factory(num_parallel=n_max) as ts:
-                            one = {"label": "streams=1", "model": model,
-                                   "options": {"num_ctx": CONC_CTX}, "concurrency": 1}
-                            total = done + 1 + len(multi)  # rows still to run, on temp server
-                            for v in [one] + multi:
-                                run(v, ts.client, v["label"] + " (temp server)")
-                            unload_ours(ts.client, [])
+                            if not any(t.get("name") == tag.get("name") for t in ts.client.tags()):
+                                skip_rest("The temporary server can't see your models (it uses a "
+                                          "different models folder, e.g. a system service install). "
+                                          "Set OLLAMA_MODELS to your models folder and rerun.",
+                                          "skipped stream rows (temp server has no models)")
+                            else:
+                                one = {"label": "streams=1", "model": model,
+                                       "options": {"num_ctx": CONC_CTX}, "concurrency": 1}
+                                total = done + 1 + len(multi)  # rows still to run, on temp server
+                                for v in [one] + multi:
+                                    run(v, ts.client, v["label"] + " (temp server)")
+                                unload_ours(ts.client, [])
+                    except (OllamaError, OSError) as e:  # keep the rows already measured
+                        skip_rest(f"The temporary Ollama server could not be used ({e}); "
+                                  "stream rows were skipped.", "skipped stream rows (temp server)")
     finally:
         unload_ours(client, loaded_before)
 
@@ -287,6 +307,9 @@ class JobManager:
             self._jobs[jid] = job
         threading.Thread(target=target, daemon=True).start()
         return jid
+
+    def busy(self) -> bool:
+        return any(j["state"] == "running" for j in self._jobs.values())
 
     def status(self, jid: str) -> dict:
         j = self._jobs[jid]

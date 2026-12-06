@@ -11,14 +11,20 @@ bandwidth limit, and what each token costs in energy. Use its MCP tools.
 
 ## Loop
 
-1. `gpu_info` and `list_models`. If no NVIDIA GPU or Ollama, say so and stop.
+1. `gpu_info` and `list_models`. No Ollama: say so and stop. No NVIDIA GPU: say energy and
+   roofline need one, and continue with speed only.
 2. `bench(model)` on the model the user cares about. Show the `table` as-is.
 3. Explain the verdict in plain words:
    - `cpu_offload`: part of the model runs from system RAM. Usually the context window is too big
      (Ollama defaults to the model's full context). This is the biggest, easiest win.
+   - `power_capped`: the GPU hit its power limit and the driver cut compute clocks (common on
+     laptops), so the power budget, not bandwidth, sets the speed. Parallel streams and fewer
+     bytes per token still lower J/token.
    - `memory_bound_near_peak`: at the bandwidth wall; only fewer bytes or more streams help.
    - `memory_bound`: bandwidth-limited with some headroom.
    - `underutilized`: something else is in the way (other GPU work, throttling, tiny model).
+   - `unknown_peak`: peak bandwidth unknown (no NVIDIA GPU, or an MoE model without enough
+     metadata); speed and energy are still valid.
 4. If the user wants to improve it: `sweep_start(model)`, then poll `job_status` every
    ~60 seconds (tell the user it takes 5–15 minutes), then `job_result`.
    - If the result says the server queued parallel requests, ask the user before rerunning with
