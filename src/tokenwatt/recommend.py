@@ -7,7 +7,8 @@ def _pct(a, b):
     return (1 - a / b) * 100 if a is not None and b else None
 
 
-def recommend(result: dict, power_limit_w: float | None = None) -> list[str]:
+def recommend(result: dict, power_limit_w: float | None = None,
+              power_limit_range_w: list | None = None) -> list[str]:
     rows = result.get("rows")
     base = rows[0] if rows else result
     if not base:
@@ -15,6 +16,8 @@ def recommend(result: dict, power_limit_w: float | None = None) -> list[str]:
     tips = []
     roof = base.get("roofline") or {}
     verdict = roof.get("verdict")
+    power_limit_w = power_limit_w or base.get("power_limit_w")
+    power_limit_range_w = power_limit_range_w or base.get("power_limit_range_w")
 
     if verdict == "cpu_offload":
         ctx = base.get("context_length")
@@ -41,12 +44,27 @@ def recommend(result: dict, power_limit_w: float | None = None) -> list[str]:
             "little speed but saves energy. If you want to try it, it is your choice and needs "
             "admin rights, e.g. `nvidia-smi -pl <watts>`; tokenwatt does not change it. Rerun "
             "bench afterwards to see the J/token change.")
+    capped = verdict == "power_capped" or (base.get("power_capped_frac") or 0) >= 0.5
+    if capped:
+        sm = base.get("avg_sm_clock_mhz")
+        rng = (f" This GPU accepts {power_limit_range_w[0]:.0f}-{power_limit_range_w[1]:.0f} W."
+               if power_limit_range_w else "")
+        tips.append(
+            f"The GPU ran at its power limit ({power_limit_w or '?'} W) and the driver cut compute "
+            f"clocks{f' to about {sm:.0f} MHz' if sm else ''}, while memory kept running at full "
+            "speed. At that clock the GPU cannot unpack weights as fast as memory delivers them, "
+            "so the power limit, not bandwidth, sets the speed." + rng +
+            " On a laptop, the vendor's performance/turbo mode or Windows 'Best performance' power "
+            "mode usually raises it. Your choice; tokenwatt does not change it.")
+        tips.append(
+            "Under a power cap, fewer bytes per token still helps: a smaller quantization or KV "
+            "cache moves less data, which leaves more of the power budget for compute.")
     if verdict == "underutilized":
         tips.append(
             "Effective bandwidth is far below the GPU's peak. Check for other GPU work, thermal or "
             "power throttling, or a very small model where per-token overheads dominate.")
     avg_w = base.get("avg_w")
-    if power_limit_w and avg_w and avg_w >= 0.9 * power_limit_w:
+    if not capped and power_limit_w and avg_w and avg_w >= 0.9 * power_limit_w:
         tips.append(
             f"The GPU averaged {avg_w:.0f} W against a {power_limit_w:.0f} W limit, so it is "
             "power-capped (common on laptops): clocks drop to stay under the cap.")

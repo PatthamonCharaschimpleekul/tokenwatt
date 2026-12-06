@@ -30,7 +30,8 @@ def decode_bytes_per_token(weight_bytes: int, kv_per_token: int | None, ctx_toke
     return int(weight_bytes + (kv_per_token or 0) * ctx_tokens)
 
 
-def analyze(weight_bytes, kv_per_token, ctx_tokens, decode_tps, peak_gbps, vram_fraction) -> dict:
+def analyze(weight_bytes, kv_per_token, ctx_tokens, decode_tps, peak_gbps, vram_fraction,
+            power_capped: bool = False) -> dict:
     notes = [
         "Weight bytes = model file size; it slightly overstates bytes read "
         "(only one row of the token-embedding table is read per token)."
@@ -44,6 +45,10 @@ def analyze(weight_bytes, kv_per_token, ctx_tokens, decode_tps, peak_gbps, vram_
         verdict = "cpu_offload"
         notes.append(f"Only {vram_fraction:.0%} of the model is in VRAM; the rest runs from "
                      "system RAM, which is several times slower. That is the main bottleneck.")
+    elif power_capped:
+        verdict = "power_capped"
+        notes.append("The GPU hit its power limit and the driver lowered compute clocks, so "
+                     "compute (not memory bandwidth) set the pace for this run.")
     elif pct is None:
         verdict = "unknown_peak"
     elif pct >= 60:

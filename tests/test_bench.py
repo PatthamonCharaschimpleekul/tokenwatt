@@ -1,6 +1,6 @@
 import pytest
 
-from fakes import FAKE_GPU, NO_GPU, FakeClient, FakeMeter, NoneMeter
+from fakes import FAKE_GPU, NO_GPU, CappedMeter, FakeClient, FakeMeter, NoneMeter
 from tokenwatt import bench, history, report
 from tokenwatt.ollama import OllamaError
 
@@ -103,3 +103,9 @@ def test_table_renders():
     r = _run(FakeClient())
     t = report.format_table([r])
     assert "qwen3:8b" in t and "J/token" in t and "475" in t
+
+
+def test_power_cap_detected():
+    r = _run(FakeClient(), meter_factory=CappedMeter)
+    assert r["power_capped_frac"] == 1.0
+    assert r["roofline"]["verdict"] == "power_capped"

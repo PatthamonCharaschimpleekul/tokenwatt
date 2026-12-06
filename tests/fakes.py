@@ -74,6 +74,8 @@ class FakeClient:
 class FakeMeter:
     """Reports a fixed 64 J over 1.3 s for every measured block."""
 
+    capped = 0.0
+
     def __init__(self, *a, joules=64.0, **k):
         self.joules = joules
         self.result = {}
@@ -85,15 +87,21 @@ class FakeMeter:
         self.result = {"joules": self.joules, "seconds": 1.3, "avg_w": self.joules / 1.3,
                        "peak_w": 60.0, "samples": 20, "method": "counter",
                        "avg_sm_clock_mhz": 2000.0, "avg_mem_util_pct": 80.0,
-                       "sampled_seconds": 1.3}
+                       "sampled_seconds": 1.3, "avg_mem_clock_mhz": 14001.0,
+                       "power_capped_frac": self.capped}
         return False
+
+
+class CappedMeter(FakeMeter):
+    capped = 1.0
 
 
 class NoneMeter(FakeMeter):
     def __exit__(self, *exc):
         self.result = {"joules": None, "seconds": 1.3, "avg_w": None, "peak_w": None,
                        "samples": 0, "method": "none", "avg_sm_clock_mhz": None,
-                       "avg_mem_util_pct": None, "sampled_seconds": 0.0}
+                       "avg_mem_util_pct": None, "sampled_seconds": 0.0,
+                       "avg_mem_clock_mhz": None, "power_capped_frac": None}
         return False
 
 

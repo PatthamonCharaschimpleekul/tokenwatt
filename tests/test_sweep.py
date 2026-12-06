@@ -179,3 +179,12 @@ def test_recommend_power_limit_is_suggestion_only():
     r["roofline"]["verdict"] = "memory_bound_near_peak"
     tips = " ".join(recommend.recommend(r))
     assert "nvidia-smi -pl" in tips and "does not change" in tips
+
+
+def test_recommend_power_capped_says_raise_limit_not_lower():
+    r = fake_bench("qwen3:8b", client=FakeClient())
+    r["roofline"]["verdict"] = "power_capped"
+    r["avg_sm_clock_mhz"] = 400.0
+    tips = " ".join(recommend.recommend(r, power_limit_w=55.0, power_limit_range_w=[5, 140]))
+    assert "power limit" in tips and "140" in tips
+    assert "nvidia-smi -pl" not in tips

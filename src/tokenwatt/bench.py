@@ -93,6 +93,8 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
                     "energy_method": e["method"],
                     "avg_sm_clock_mhz": e["avg_sm_clock_mhz"],
                     "avg_mem_util_pct": e["avg_mem_util_pct"],
+                    "avg_mem_clock_mhz": e.get("avg_mem_clock_mhz"),
+                    "power_capped_frac": e.get("power_capped_frac"),
                 })
     finally:
         unloaded = []
@@ -116,8 +118,10 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
     ctx = prompt_tokens + num_predict / 2  # mean context length during decode
     # concurrent streams share weight reads but each has its own KV cache
     steps_per_s = (aggregate / concurrency) if concurrency > 1 and aggregate else decode_tps
+    capped = _median([r["power_capped_frac"] for r in run_rows])
     roof = roofline.analyze(weight_bytes, kv_tok * concurrency if kv_tok else None, ctx,
-                            steps_per_s or 0.0, info.get("peak_gbps"), vram_fraction)
+                            steps_per_s or 0.0, info.get("peak_gbps"), vram_fraction,
+                            power_capped=bool(capped is not None and capped >= 0.5))
     return {
         "model": model,
         "quantization": (tag.get("details") or {}).get("quantization_level"),
@@ -137,6 +141,11 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
         "joules_per_token": jpt,
         "joules_per_token_above_idle": jpt_idle,
         "avg_w": _median([r["avg_w"] for r in run_rows]),
+        "avg_sm_clock_mhz": _median([r["avg_sm_clock_mhz"] for r in run_rows]),
+        "avg_mem_clock_mhz": _median([r["avg_mem_clock_mhz"] for r in run_rows]),
+        "power_capped_frac": capped,
+        "power_limit_w": info.get("power_limit_w"),
+        "power_limit_range_w": info.get("power_limit_range_w"),
         "idle_w": idle_w,
         "energy_method": run_rows[0]["energy_method"] if run_rows else "none",
         "grid_g_per_kwh": grid,

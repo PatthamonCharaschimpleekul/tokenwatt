@@ -66,3 +66,9 @@ def test_grid_factor_env(monkeypatch):
     assert roofline.grid_factor() == 475.0
     monkeypatch.setenv("TOKENWATT_GRID_G_PER_KWH", "420")
     assert roofline.grid_factor() == 420.0
+
+
+def test_power_capped_verdict_after_offload():
+    a = roofline.analyze(1e9, None, 0, 100, 672.0, 1.0, power_capped=True)
+    assert a["verdict"] == "power_capped"
+    assert roofline.analyze(1e9, None, 0, 100, 672.0, 0.5, power_capped=True)["verdict"] == "cpu_offload"

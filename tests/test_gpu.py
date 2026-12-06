@@ -14,7 +14,8 @@ class FakeNVML:
     class NVMLError(Exception):
         pass
 
-    def __init__(self, energy=True, power_w=20.0):
+    def __init__(self, energy=True, power_w=20.0, reasons=0):
+        self.reasons = reasons
         self._energy_mj = 1_000_000 if energy else None
         self.power_w = power_w
 
@@ -30,6 +31,9 @@ class FakeNVML:
     def nvmlDeviceGetEnforcedPowerLimit(self, h): return 55_000
     def nvmlDeviceGetPowerManagementLimitConstraints(self, h): return [5_000, 140_000]
     def nvmlDeviceGetPowerUsage(self, h): return int(self.power_w * 1000)
+    def nvmlDeviceGetCurrentClocksEventReasons(self, h):
+        return self.reasons
+
     def nvmlDeviceGetUtilizationRates(self, h):
         return type("U", (), {"gpu": 50, "memory": 80})()
 
@@ -94,3 +98,18 @@ def test_meter_falls_back_to_sampling(monkeypatch):
     assert r["samples"] >= 2
     # 40 W over the sampled window
     assert r["joules"] == pytest.approx(40.0 * r["sampled_seconds"], rel=1e-6)
+
+
+def test_meter_reports_power_cap_and_mem_clock(monkeypatch):
+    monkeypatch.setattr(gpu, "_load_nvml", lambda: FakeNVML(reasons=0x4))
+    with gpu.PowerMeter(interval_s=0.01) as m:
+        time.sleep(0.05)
+    assert m.result["power_capped_frac"] == 1.0
+    assert m.result["avg_mem_clock_mhz"] == 2000
+
+
+def test_meter_no_power_cap(monkeypatch):
+    monkeypatch.setattr(gpu, "_load_nvml", lambda: FakeNVML(reasons=0x1))  # idle bit only
+    with gpu.PowerMeter(interval_s=0.01) as m:
+        time.sleep(0.03)
+    assert m.result["power_capped_frac"] == 0.0

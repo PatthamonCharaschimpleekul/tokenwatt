@@ -6,6 +6,8 @@ import os
 import threading
 import time
 
+SW_POWER_CAP = 0x4  # nvmlClocksEventReasonSwPowerCap
+
 
 def _load_nvml():
     """Return an initialised pynvml module, or None if NVML is unavailable."""
@@ -85,6 +87,8 @@ class PowerMeter:
         self._samples: list[tuple[float, float]] = []
         self._sm: list[float] = []
         self._mutil: list[float] = []
+        self._memclk: list[float] = []
+        self._capped: list[bool] = []
         self._t0 = time.perf_counter()
         if self._nv is None:
             return self
@@ -104,6 +108,14 @@ class PowerMeter:
         sm = _try(lambda: nv.nvmlDeviceGetClockInfo(h, nv.NVML_CLOCK_SM))
         if sm is not None:
             self._sm.append(sm)
+        mc = _try(lambda: nv.nvmlDeviceGetClockInfo(h, nv.NVML_CLOCK_MEM))
+        if mc is not None:
+            self._memclk.append(mc)
+        reasons = _try(lambda: nv.nvmlDeviceGetCurrentClocksEventReasons(h))
+        if reasons is None:  # older drivers/bindings
+            reasons = _try(lambda: nv.nvmlDeviceGetCurrentClocksThrottleReasons(h))
+        if reasons is not None:
+            self._capped.append(bool(reasons & SW_POWER_CAP))
         u = _try(lambda: nv.nvmlDeviceGetUtilizationRates(h).memory)
         if u is not None:
             self._mutil.append(u)
@@ -117,7 +129,8 @@ class PowerMeter:
         if self._nv is None:
             self.result = {"joules": None, "seconds": seconds, "avg_w": None, "peak_w": None,
                            "samples": 0, "method": "none", "avg_sm_clock_mhz": None,
-                           "avg_mem_util_pct": None, "sampled_seconds": 0.0}
+                           "avg_mem_util_pct": None, "sampled_seconds": 0.0,
+                           "avg_mem_clock_mhz": None, "power_capped_frac": None}
             return False
         self._stop.set()
         self._thread.join()
@@ -143,6 +156,8 @@ class PowerMeter:
             "avg_sm_clock_mhz": sum(self._sm) / len(self._sm) if self._sm else None,
             "avg_mem_util_pct": sum(self._mutil) / len(self._mutil) if self._mutil else None,
             "sampled_seconds": sampled_s,
+            "avg_mem_clock_mhz": sum(self._memclk) / len(self._memclk) if self._memclk else None,
+            "power_capped_frac": sum(self._capped) / len(self._capped) if self._capped else None,
         }
         return False
 
