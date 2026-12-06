@@ -24,6 +24,8 @@ def load_rows() -> list[dict]:
     for f in sorted(DATA.glob("*.json")):
         for r in json.loads(f.read_text(encoding="utf-8"))["rows"]:
             r["_source"] = f.stem
+            # v0.2.0 exports predate this field; 14001 MHz is NVML's max for the RTX 5070 Ti Laptop
+            r.setdefault("max_mem_clock_mhz", 14001)
             rows.append(r)
     return rows
 
@@ -94,18 +96,28 @@ def fig_power(rows):
     return True
 
 
+def _mem_pct(x):
+    roof = x.get("roofline") or {}
+    pct, mem, mx = roof.get("pct_of_peak"), x.get("avg_mem_clock_mhz"), x.get("max_mem_clock_mhz")
+    return pct / (mem / mx) if pct and mem and mx else None
+
+
+def _f(v, fmt):
+    return "--" if v is None else format(v, fmt)
+
+
 def table_main(rows):
     lines = []
-    for r in sorted(stream_rows(rows).items()):
-        (model, limit), rs = r
+    for (model, limit), rs in sorted(stream_rows(rows).items()):
         for x in rs:
             roof = x.get("roofline") or {}
             lines.append(
-                f"{tex_escape(model)} & {x.get('quantization') or ''} & {x['concurrency']} & "
-                f"{x['decode_tps']:.1f} & {x['aggregate_tps']:.1f} & "
-                f"{roof.get('pct_of_peak') or 0:.0f} & {x['avg_w']:.1f} & "
-                f"{x.get('avg_sm_clock_mhz') or 0:.0f} & {x['joules_per_token']:.3f} & "
-                f"{(x.get('power_capped_frac') or 0) * 100:.0f} \\\\")
+                f"{tex_escape(model)} & {x['concurrency']} & {x['decode_tps']:.1f} & "
+                f"{x['aggregate_tps']:.1f} & {_f(roof.get('pct_of_peak'), '.0f')} & "
+                f"{_f(_mem_pct(x), '.0f')} & {x['avg_w']:.1f} & "
+                f"{_f(x.get('avg_sm_clock_mhz'), '.0f')} & "
+                f"{_f((x.get('avg_mem_clock_mhz') or 0) / 1000, '.1f')} & "
+                f"{(x.get('vram_fraction') or 0) * 100:.0f} & {x['joules_per_token']:.3f} \\\\")
     (OUT / "table_streams.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -116,10 +128,10 @@ def table_single(rows):
             continue
         roof = x.get("roofline") or {}
         lines.append(
-            f"{tex_escape(short(x['model']))} & {x.get('quantization') or ''} & "
-            f"{x.get('options', {}).get('num_ctx', '')} & {(x.get('vram_fraction') or 0) * 100:.0f} & "
-            f"{x['decode_tps']:.1f} & {roof.get('pct_of_peak') or 0:.0f} & "
-            f"{tex_escape(roof.get('verdict', ''))} \\\\")
+            f"{tex_escape(short(x['model']))} & {x.get('context_length') or ''} & "
+            f"{(x.get('vram_fraction') or 0) * 100:.0f} & {x['decode_tps']:.1f} & "
+            f"{_f(roof.get('pct_of_peak'), '.0f')} & {x['avg_w']:.1f} & "
+            f"{x['joules_per_token']:.3f} \\\\")
     (OUT / "table_single.tex").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

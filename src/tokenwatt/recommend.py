@@ -49,11 +49,18 @@ def recommend(result: dict, power_limit_w: float | None = None,
         sm = base.get("avg_sm_clock_mhz")
         rng = (f" This GPU accepts {power_limit_range_w[0]:.0f}-{power_limit_range_w[1]:.0f} W."
                if power_limit_range_w else "")
+        mem, mem_max = base.get("avg_mem_clock_mhz"), base.get("max_mem_clock_mhz")
+        if mem and mem_max and mem < 0.95 * mem_max:
+            mem_txt = (f", and the memory clock also dropped (average {mem:.0f} MHz of "
+                       f"{mem_max:.0f} MHz max), so both compute and bandwidth were throttled")
+        elif mem and mem_max:
+            mem_txt = ", while memory kept running at full speed"
+        else:
+            mem_txt = ""
         tips.append(
             f"The GPU ran at its power limit ({power_limit_w or '?'} W) and the driver cut compute "
-            f"clocks{f' to about {sm:.0f} MHz' if sm else ''}, while memory kept running at full "
-            "speed. At that clock the GPU cannot unpack weights as fast as memory delivers them, "
-            "so the power limit, not bandwidth, sets the speed." + rng +
+            f"clocks{f' to about {sm:.0f} MHz' if sm else ''}{mem_txt}. The power limit, not the "
+            "memory's rated bandwidth, sets the speed." + rng +
             " On a laptop, the vendor's performance/turbo mode or Windows 'Best performance' power "
             "mode usually raises it. Your choice; tokenwatt does not change it.")
         tips.append(

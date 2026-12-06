@@ -78,6 +78,16 @@ def test_power_sweep_apply_sets_each_limit_then_restores():
     assert [x["target_limit_w"] for x in out["rows"]] == [30, 90]
 
 
+def test_power_sweep_skips_limits_outside_gpu_range():
+    r = Runner()
+    narrow = {**LIMITS, "min_w": 50.0, "max_w": 100.0}
+    out = power.run_power_sweep("qwen3:8b", client=FakeClient(), apply=True, limits=(30, 90, 140),
+                                bench_fn=fake_bench, runner=r, read_fn=lambda: narrow,
+                                concurrency=(1,), runs=1, settle_s=0)
+    assert [x["target_limit_w"] for x in out["rows"]] == [90]
+    assert any("30, 140" in n and "50-100" in n for n in out["notes"])
+
+
 def test_power_sweep_stops_on_set_failure_keeps_rows():
     r = Runner(fail_on={90})
     out = power.run_power_sweep("qwen3:8b", client=FakeClient(), apply=True, limits=(30, 90),

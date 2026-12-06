@@ -122,12 +122,15 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
     # concurrent streams share weight reads but each has its own KV cache
     steps_per_s = (aggregate / concurrency) if concurrency > 1 and aggregate else decode_tps
     capped = _median([r["power_capped_frac"] for r in run_rows])
+    avg_mem = _median([r["avg_mem_clock_mhz"] for r in run_rows])
+    max_mem = info.get("max_mem_clock_mhz")
+    mem_ratio = avg_mem / max_mem if avg_mem and max_mem else None
     if not info.get("available"):
         vram_fraction = None  # no NVIDIA GPU: "offload" advice would be wrong
     roof = roofline.analyze(weight_bytes, kv_tok * concurrency if kv_tok else None, ctx,
                             steps_per_s or 0.0, info.get("peak_gbps"), vram_fraction,
                             power_capped=bool(capped is not None and capped >= 0.5),
-                            active_fraction=active_frac)
+                            active_fraction=active_frac, mem_clock_ratio=mem_ratio)
     return {
         "model": model,
         "quantization": (tag.get("details") or {}).get("quantization_level"),
@@ -150,7 +153,9 @@ def run_bench(model: str, *, client=None, prompt: str = DEFAULT_PROMPT, num_pred
         "joules_per_token_above_idle": jpt_idle,
         "avg_w": _median([r["avg_w"] for r in run_rows]),
         "avg_sm_clock_mhz": _median([r["avg_sm_clock_mhz"] for r in run_rows]),
-        "avg_mem_clock_mhz": _median([r["avg_mem_clock_mhz"] for r in run_rows]),
+        "avg_mem_clock_mhz": avg_mem,
+        "max_mem_clock_mhz": max_mem,
+        "max_sm_clock_mhz": info.get("max_sm_clock_mhz"),
         "power_capped_frac": capped,
         "power_limit_w": info.get("power_limit_w"),
         "power_limit_range_w": info.get("power_limit_range_w"),

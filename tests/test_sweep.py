@@ -253,3 +253,11 @@ def test_sweep_temp_server_per_stream_count():
     FakeTemp.instances.clear()
     _sweep(FakeClient(parallel=False), temp_server=True)
     assert [t.num_parallel for t in FakeTemp.instances] == [1, 2, 4]
+
+
+def test_recommend_power_capped_mentions_memory_clock_drop():
+    r = fake_bench("qwen3:8b", client=FakeClient())
+    r["roofline"]["verdict"] = "power_capped"
+    r.update(avg_sm_clock_mhz=900.0, avg_mem_clock_mhz=9001.0, max_mem_clock_mhz=14001)
+    tips = " ".join(recommend.recommend(r, power_limit_w=55.0))
+    assert "memory clock" in tips and "9001" in tips and "full speed" not in tips

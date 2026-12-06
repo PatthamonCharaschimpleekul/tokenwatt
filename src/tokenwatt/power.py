@@ -80,6 +80,15 @@ def run_power_sweep(model: str, *, client=None, apply: bool = False, limits=DEFA
     loaded_before = [m.get("name") for m in client.ps()]
     rows, notes = [], []
     plan = list(limits) if apply else [None]
+    if apply:
+        lim = read_fn()
+        lo, hi = lim.get("min_w"), lim.get("max_w")
+        if lo is not None and hi is not None:
+            skipped = [w for w in plan if not lo <= w <= hi]
+            plan = [w for w in plan if lo <= w <= hi]
+            if skipped:
+                notes.append(f"Skipped {', '.join(f'{w:g}' for w in skipped)} W: outside this "
+                             f"GPU's range {lo:.0f}-{hi:.0f} W.")
     total, done = len(plan) * len(concurrency), 0
 
     use_temp = False

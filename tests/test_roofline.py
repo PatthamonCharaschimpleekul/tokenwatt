@@ -88,3 +88,10 @@ def test_dense_active_fraction_is_none():
 def test_moe_without_enough_keys_hides_pct():
     info = {"general.architecture": "x", "x.expert_count": 64}
     assert roofline.active_weight_fraction(info) == "unknown"
+
+
+def test_pct_at_observed_mem_clock():
+    a = roofline.analyze(1e9, None, 0, 300, 600.0, 1.0, mem_clock_ratio=0.5)
+    assert a["pct_of_peak"] == pytest.approx(50.0)
+    assert a["pct_of_peak_at_mem_clock"] == pytest.approx(100.0)
+    assert roofline.analyze(1e9, None, 0, 300, 600.0, 1.0)["pct_of_peak_at_mem_clock"] is None

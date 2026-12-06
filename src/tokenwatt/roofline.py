@@ -50,7 +50,8 @@ def decode_bytes_per_token(weight_bytes: int, kv_per_token: int | None, ctx_toke
 
 
 def analyze(weight_bytes, kv_per_token, ctx_tokens, decode_tps, peak_gbps, vram_fraction,
-            power_capped: bool = False, active_fraction=None) -> dict:
+            power_capped: bool = False, active_fraction=None,
+            mem_clock_ratio: float | None = None) -> dict:
     notes = [
         "Weight bytes = model file size; it slightly overstates bytes read "
         "(only one row of the token-embedding table is read per token)."
@@ -92,6 +93,8 @@ def analyze(weight_bytes, kv_per_token, ctx_tokens, decode_tps, peak_gbps, vram_
         "effective_gbps": eff,
         "peak_gbps": peak_gbps,
         "pct_of_peak": pct,
+        # vs the bandwidth the memory could give at the clock it actually ran at
+        "pct_of_peak_at_mem_clock": pct / mem_clock_ratio if pct and mem_clock_ratio else None,
         "verdict": verdict,
         "notes": notes,
     }

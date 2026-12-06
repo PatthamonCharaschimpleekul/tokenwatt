@@ -10,7 +10,7 @@ tokenwatt is a [Claude Code](https://claude.com/claude-code) plugin (skill + MCP
 - **Energy:** joules per token from the GPU's own energy counter, plus **g CO₂ per 1M tokens**.
 - **Sweep:** tries context sizes, quantizations you've already pulled, and 1/2/4 parallel streams, then ranks them.
 
-It never downloads models, never restarts your Ollama, and never changes GPU power or clock settings. It measures and tells you what to try.
+It never downloads models, never restarts your Ollama, and never changes GPU power or clock settings unless you explicitly run `power-sweep --apply`. It measures and tells you what to try.
 
 ## Why
 
@@ -35,7 +35,7 @@ Most tools only show tokens/s. tokenwatt shows where that number sits against th
 What it found on this laptop:
 
 1. **Ollama's default context (40,960 tokens) pushes 11% of the model to the CPU** (`cpu_offload`). `num_ctx` 4096 or 8192 brings it fully onto the GPU, but here that alone didn't add speed, because:
-2. **The GPU is power-capped at 55 W** (it accepts up to 140 W). The driver drops compute clocks to roughly 400–1200 MHz while memory stays at full speed, so only about a third of the 672 GB/s is used. tokenwatt reports this as `power_capped` and suggests the laptop's performance mode.
+2. **The GPU is power-capped at 55 W** (it accepts up to 140 W). The driver drops compute clocks to roughly 400–1200 MHz (max 3090), and on average the memory clock drops too (9.0–13.3 GHz of 14.0), so only about a third of the 672 GB/s is used. tokenwatt reports this as `power_capped` and suggests the laptop's performance mode.
 3. **The user's Ollama queued parallel requests**, so tokenwatt started a temporary server with `OLLAMA_NUM_PARALLEL=4`. There, **4 streams gave 3.7× the total tokens/s at 76% less energy per token** (1.223 → 0.291 J). Average power even fell from 52 W to 40 W. Each weight read now serves four tokens instead of one.
 
 ## Install
@@ -62,8 +62,12 @@ uv run tokenwatt bench qwen3:8b       # one model, ~1 minute
 uv run tokenwatt bench qwen3:8b --num-ctx 4096
 uv run tokenwatt sweep qwen3:8b       # 5-15 minutes
 uv run tokenwatt sweep qwen3:8b --temp-server   # if your server queues parallel requests
+uv run tokenwatt power-sweep qwen3:8b            # observe-only: rows at the current limit
+uv run tokenwatt export results.json             # anonymised results to share
 uv run tokenwatt history
 ```
+
+**Power-limit sweep (opt-in, needs admin/root):** `uv run tokenwatt power-sweep qwen3:8b --apply --temp-server` sets each limit with `nvidia-smi -pl` (default 30-140 W; limits outside what your GPU allows are skipped), measures 1 and 4 streams, and always restores your original limit afterwards, even on errors or Ctrl+C.
 
 ### Any MCP client
 
@@ -71,7 +75,7 @@ uv run tokenwatt history
 { "mcpServers": { "tokenwatt": { "command": "uv", "args": ["run", "--directory", "/path/to/tokenwatt", "tokenwatt-mcp"] } } }
 ```
 
-MCP tools: `gpu_info`, `list_models`, `bench`, `sweep_start`, `job_status`, `job_result`, `job_cancel`, `recommend`, `history`.
+MCP tools: `gpu_info`, `list_models`, `bench`, `sweep_start`, `power_sweep_start` (observe-only), `export`, `job_status`, `job_result`, `job_cancel`, `recommend`, `history`.
 
 ## How the numbers are made
 
@@ -95,7 +99,7 @@ Results are saved to `~/.tokenwatt/history.jsonl` (override with `TOKENWATT_HOME
 - No model downloads. When a quantization comparison would help, tokenwatt names the tag and size, and you decide whether to pull it.
 - `--temp-server` starts a **separate** `ollama serve` on a free port with `OLLAMA_NUM_PARALLEL` set, and always stops it afterwards. Your own server isn't touched. If your server has models loaded (they'd share VRAM), it stops and asks for `--unload-main`.
 - Models that tokenwatt loads are unloaded at the end. Your own loaded models stay.
-- Power-limit and server settings are only suggested, never applied.
+- Power-limit and server settings are only suggested, never applied, except `power-sweep --apply`, which you run yourself from the CLI and which restores the original limit. The MCP server never changes power limits.
 
 ## ภาษาไทย
 

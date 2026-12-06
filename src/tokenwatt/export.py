@@ -13,12 +13,13 @@ ROW_KEYS = {
     "prefill_tps", "aggregate_tps", "generated_tokens", "prompt_tokens", "weight_bytes",
     "vram_fraction", "context_length", "joules_per_token", "joules_per_token_above_idle",
     "avg_w", "idle_w", "energy_method", "avg_sm_clock_mhz", "avg_mem_clock_mhz",
+    "max_mem_clock_mhz", "max_sm_clock_mhz",
     "power_capped_frac", "power_limit_w", "power_limit_range_w", "target_limit_w",
     "power_mode_label", "grid_g_per_kwh", "co2_g_per_mtok",
 }
 OPTION_KEYS = {"num_ctx", "num_predict", "num_batch", "num_gpu", "temperature", "seed"}
 ROOFLINE_KEYS = {"bytes_per_token", "kv_bytes_per_token", "kv_share", "effective_gbps",
-                 "peak_gbps", "pct_of_peak", "verdict"}
+                 "peak_gbps", "pct_of_peak", "pct_of_peak_at_mem_clock", "verdict"}
 
 
 def _flatten(records):

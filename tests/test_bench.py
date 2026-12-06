@@ -123,3 +123,11 @@ def test_no_gpu_is_not_called_offload():
     r = _run(FakeClient(vram_fraction=0.0), meter_factory=NoneMeter, info_fn=lambda: NO_GPU,
              idle_fn=lambda s: None)
     assert r["roofline"]["verdict"] != "cpu_offload"
+
+
+def test_bench_reports_mem_clock_ratio():
+    info = dict(FAKE_GPU, max_mem_clock_mhz=28002)  # FakeMeter reports 14001
+    r = _run(FakeClient(), info_fn=lambda: info)
+    assert r["max_mem_clock_mhz"] == 28002
+    assert r["roofline"]["pct_of_peak_at_mem_clock"] == pytest.approx(
+        r["roofline"]["pct_of_peak"] * 2)
