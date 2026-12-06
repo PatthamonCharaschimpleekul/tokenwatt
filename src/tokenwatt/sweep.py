@@ -211,6 +211,9 @@ def run_sweep(model: str, *, client=None, budget_s: float = 900, temp_server: bo
                                  "separate temporary server), or set OLLAMA_NUM_PARALLEL=4 on your "
                                  "server yourself.")
                     skipped += [v["label"] for v in multi[1:]]
+                    total -= len(multi) - 1
+                    if progress:
+                        progress(done, total, "skipped stream rows (server queues requests)")
                 else:
                     unload_ours(client, loaded_before)
                     user_loaded = [m.get("name") for m in client.ps()]
@@ -219,6 +222,9 @@ def run_sweep(model: str, *, client=None, budget_s: float = 900, temp_server: bo
                                      "and share the same VRAM, so the temp server was not started. "
                                      "Rerun with unload_main=True to unload them first.")
                         skipped += [v["label"] for v in multi[1:]]
+                        total -= len(multi) - 1
+                        if progress:
+                            progress(done, total, "skipped stream rows (main server busy)")
                     else:
                         for m in user_loaded:
                             client.unload(m)
@@ -227,7 +233,7 @@ def run_sweep(model: str, *, client=None, budget_s: float = 900, temp_server: bo
                         with temp_server_factory(num_parallel=n_max) as ts:
                             one = {"label": "streams=1", "model": model,
                                    "options": {"num_ctx": CONC_CTX}, "concurrency": 1}
-                            total += 1
+                            total = done + 1 + len(multi)  # rows still to run, on temp server
                             for v in [one] + multi:
                                 run(v, ts.client, v["label"] + " (temp server)")
                             unload_ours(ts.client, [])

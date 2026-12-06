@@ -188,3 +188,17 @@ def test_recommend_power_capped_says_raise_limit_not_lower():
     tips = " ".join(recommend.recommend(r, power_limit_w=55.0, power_limit_range_w=[5, 140]))
     assert "power limit" in tips and "140" in tips
     assert "nvidia-smi -pl" not in tips
+
+
+def test_progress_total_includes_temp_rows():
+    seen = []
+    _sweep(FakeClient(parallel=False), temp_server=True,
+           progress=lambda d, t, m: seen.append((d, t)))
+    assert all(d <= t for d, t in seen), seen
+    assert seen[-1][0] == seen[-1][1]
+
+
+def test_progress_total_when_streams_skipped():
+    seen = []
+    _sweep(FakeClient(parallel=False), progress=lambda d, t, m: seen.append((d, t)))
+    assert seen[-1][0] == seen[-1][1]
