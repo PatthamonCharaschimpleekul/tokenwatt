@@ -86,3 +86,25 @@ def test_power_sweep_stops_on_set_failure_keeps_rows():
     assert len(out["rows"]) == 1
     assert any("admin" in n for n in out["notes"])
     assert r.calls[-1] == ["nvidia-smi", "-pl", "55"]
+
+
+def test_temp_server_per_concurrency_level():
+    """KV is reserved per parallel slot, so each stream count gets its own server."""
+    seen = []
+
+    class Temp:
+        def __init__(self, num_parallel, **kw):
+            seen.append(num_parallel)
+            self.client = FakeClient(base_url=f"temp{num_parallel}")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *e):
+            return False
+
+    out = power.run_power_sweep("qwen3:8b", client=FakeClient(), apply=False, temp_server=True,
+                                bench_fn=fake_bench, runner=Runner(), read_fn=lambda: LIMITS,
+                                concurrency=(1, 4), runs=1, temp_server_factory=Temp)
+    assert seen == [1, 4]
+    assert [r["server"] for r in out["rows"]] == ["temp1", "temp4"]

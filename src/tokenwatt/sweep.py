@@ -239,24 +239,32 @@ def run_sweep(model: str, *, client=None, budget_s: float = 900, temp_server: bo
                     for m in user_loaded:
                         client.unload(m)
                         notes.append(f"Unloaded {m} from your main server (unload_main=True).")
-                    n_max = max(v["concurrency"] for v in multi)
+                    one = {"label": "streams=1", "model": model,
+                           "options": {"num_ctx": CONC_CTX}, "concurrency": 1}
+                    todo = [one] + multi
+                    total = done + len(todo)  # rows still to run, on temp servers
                     try:
-                        with temp_server_factory(num_parallel=n_max) as ts:
-                            if not any(t.get("name") == tag.get("name") for t in ts.client.tags()):
-                                skip_rest("The temporary server can't see your models (it uses a "
-                                          "different models folder, e.g. a system service install). "
-                                          "Set OLLAMA_MODELS to your models folder and rerun.",
-                                          "skipped stream rows (temp server has no models)")
-                            else:
-                                one = {"label": "streams=1", "model": model,
-                                       "options": {"num_ctx": CONC_CTX}, "concurrency": 1}
-                                total = done + 1 + len(multi)  # rows still to run, on temp server
-                                for v in [one] + multi:
-                                    run(v, ts.client, v["label"] + " (temp server)")
+                        for i, v in enumerate(todo):
+                            # one server per stream count: Ollama reserves KV for every slot
+                            with temp_server_factory(num_parallel=v["concurrency"]) as ts:
+                                if not any(t.get("name") == tag.get("name")
+                                           for t in ts.client.tags()):
+                                    skipped.extend(x["label"] for x in todo[i:])
+                                    total -= len(todo) - i
+                                    notes.append("The temporary server can't see your models (it "
+                                                 "uses a different models folder, e.g. a system "
+                                                 "service install). Set OLLAMA_MODELS to your "
+                                                 "models folder and rerun.")
+                                    if progress:
+                                        progress(done, total, "skipped (temp server has no models)")
+                                    break
+                                run(v, ts.client, v["label"] + " (temp server)")
                                 unload_ours(ts.client, [])
                     except (OllamaError, OSError) as e:  # keep the rows already measured
-                        skip_rest(f"The temporary Ollama server could not be used ({e}); "
-                                  "stream rows were skipped.", "skipped stream rows (temp server)")
+                        notes.append(f"The temporary Ollama server could not be used ({e}); "
+                                     "remaining stream rows were skipped.")
+                        if progress:
+                            progress(done, done, "stopped (temp server)")
     finally:
         unload_ours(client, loaded_before)
 

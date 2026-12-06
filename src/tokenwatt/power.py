@@ -82,33 +82,41 @@ def run_power_sweep(model: str, *, client=None, apply: bool = False, limits=DEFA
     plan = list(limits) if apply else [None]
     total, done = len(plan) * len(concurrency), 0
 
-    with contextlib.ExitStack() as stack:
-        target = client
-        if temp_server and max(concurrency) > 1:
-            user_loaded = [m.get("name") for m in client.ps()]
-            if user_loaded and not unload_main:
-                notes.append(f"Models are loaded in your main Ollama ({', '.join(user_loaded)}); "
-                             "stream rows run on your main server instead of a temp server. "
-                             "Pass unload_main to unload them first.")
-            else:
-                for m in user_loaded:
-                    client.unload(m)
-                    notes.append(f"Unloaded {m} from your main server (unload_main).")
-                try:
-                    target = stack.enter_context(
-                        temp_server_factory(num_parallel=max(concurrency))).client
-                except (OllamaError, OSError) as e:
-                    notes.append(f"Temporary server unavailable ({e}); using your main server.")
-        try:
-            for watts in plan:
-                try:
-                    ctx = (LimitApplied(watts, runner=runner, read_fn=read_fn, settle_s=settle_s)
-                           if apply else contextlib.nullcontext())
-                    with ctx:
-                        shown = watts if apply else (read_fn().get("current_w") or 0)
-                        for c in concurrency:
-                            if cancel is not None and cancel.is_set():
-                                raise Cancelled()
+    use_temp = False
+    if temp_server and max(concurrency) > 1:
+        user_loaded = [m.get("name") for m in client.ps()]
+        if user_loaded and not unload_main:
+            notes.append(f"Models are loaded in your main Ollama ({', '.join(user_loaded)}); "
+                         "rows run on your main server instead of temp servers. "
+                         "Pass unload_main to unload them first.")
+        else:
+            for m in user_loaded:
+                client.unload(m)
+                notes.append(f"Unloaded {m} from your main server (unload_main).")
+            use_temp = True
+
+    stop = False
+    try:
+        for c in concurrency:
+            if stop:
+                break
+            with contextlib.ExitStack() as stack:
+                target = client
+                if use_temp:
+                    # Ollama reserves KV for every parallel slot, so OLLAMA_NUM_PARALLEL must
+                    # equal this row's stream count or single-stream rows pay for unused slots.
+                    try:
+                        target = stack.enter_context(temp_server_factory(num_parallel=c)).client
+                    except (OllamaError, OSError) as e:
+                        notes.append(f"Temporary server unavailable ({e}); using your main server.")
+                for watts in plan:
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+                    try:
+                        ctx = (LimitApplied(watts, runner=runner, read_fn=read_fn,
+                                            settle_s=settle_s) if apply else contextlib.nullcontext())
+                        with ctx:
+                            shown = watts if apply else (read_fn().get("current_w") or 0)
                             lab = f"{shown:.0f} W{' ' + label if label else ''}, streams={c}"
                             try:
                                 r = bench_fn(model, client=target, options={"num_ctx": num_ctx},
@@ -123,14 +131,19 @@ def run_power_sweep(model: str, *, client=None, apply: bool = False, limits=DEFA
                                     progress(done, total, lab)
                             r.update(label=lab, target_limit_w=watts, power_mode_label=label)
                             rows.append(r)
-                except PowerLimitError as e:
-                    notes.append(str(e))
-                    break
-        finally:
-            for m in client.ps():
-                if m.get("name") not in loaded_before:
+                    except PowerLimitError as e:
+                        notes.append(str(e))
+                        stop = True
+                        break
+                if target is not client:
                     with contextlib.suppress(OllamaError):
-                        client.unload(m.get("name"))
+                        for m in target.ps():
+                            target.unload(m.get("name"))
+    finally:
+        for m in client.ps():
+            if m.get("name") not in loaded_before:
+                with contextlib.suppress(OllamaError):
+                    client.unload(m.get("name"))
     if not apply:
         notes.append("Measured at the current power limit only. To compare, rerun under another "
                      "laptop power mode with --label, or run `tokenwatt power-sweep --apply` "

@@ -247,3 +247,9 @@ def test_server_refuses_second_sweep(monkeypatch):
     second = server.sweep_start("qwen3:8b")
     ev.set()
     assert "job_id" in first and "error" in second
+
+
+def test_sweep_temp_server_per_stream_count():
+    FakeTemp.instances.clear()
+    _sweep(FakeClient(parallel=False), temp_server=True)
+    assert [t.num_parallel for t in FakeTemp.instances] == [1, 2, 4]
