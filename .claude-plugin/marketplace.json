@@ -1,0 +1,14 @@
+{
+  "name": "tokenwatt",
+  "description": "tokenwatt: memory-bandwidth roofline and energy per token for local LLMs.",
+  "owner": {
+    "name": "PatthamonCharaschimpleekul"
+  },
+  "plugins": [
+    {
+      "name": "tokenwatt",
+      "source": "./",
+      "description": "Memory-bandwidth roofline + joules per token for local Ollama LLMs on NVIDIA GPUs."
+    }
+  ]
+}

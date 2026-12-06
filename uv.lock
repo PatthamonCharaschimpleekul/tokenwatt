@@ -1139,7 +1139,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "mcp", specifier = ">=1.2" },
+    { name = "mcp", specifier = ">=2.0,<3" },
     { name = "nvidia-ml-py", specifier = ">=12.0" },
 ]
 

@@ -1,0 +1,10 @@
+{
+  "name": "tokenwatt",
+  "version": "0.1.0",
+  "description": "Find out if your local LLM is memory-bandwidth bound, what to change, and how many joules (and grams of CO2) each token costs. Ollama + NVIDIA.",
+  "author": { "name": "PatthamonCharaschimpleekul" },
+  "homepage": "https://github.com/PatthamonCharaschimpleekul/tokenwatt",
+  "repository": "https://github.com/PatthamonCharaschimpleekul/tokenwatt",
+  "license": "MIT",
+  "keywords": ["llm", "ollama", "gpu", "memory-bandwidth", "roofline", "energy", "green-ai"]
+}
